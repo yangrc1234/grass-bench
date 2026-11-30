@@ -5,7 +5,7 @@ cbuffer Frame : register(b0) {
     float4 rightRay;
     float4 upRay;
     int viewMode;
-    uint firstInstance; uint rangeCount; uint pad;
+    uint firstInstance; uint rangeCount; float grassDistance;
 }
 Texture2D maskMap : register(t0);
 Texture2D colorMap : register(t1);
@@ -45,6 +45,9 @@ Buffer<uint> drawIDs : register(t7);
 RWBuffer<uint> outputIDs : register(u0);
 struct MeshVertex { float3 pos:POSITION; float2 uv:TEXCOORD0; float2 normal:NORMAL; };
 
+bool inGrassRange(float2 offset){
+    return grassDistance==0 || dot(offset,offset)<=grassDistance*grassDistance;
+}
 Surface RangeVS(MeshVertex v,uint lane:SV_InstanceID) {
 #ifdef USE_IDS
     uint id=drawIDs[lane];
@@ -54,7 +57,11 @@ Surface RangeVS(MeshVertex v,uint lane:SV_InstanceID) {
     InstanceRecord r=records[id];
     Input i; i.pos=v.pos; i.uv=v.uv; i.normal=v.normal;
     i.pose=r.pose; i.appearance=r.appearance;
-    return transformGrass(i);
+    Surface o=transformGrass(i);
+#ifndef USE_IDS
+    if(!inGrassRange(r.sphere.xz-camera.xz))o.pos=float4(0,0,-1,1);
+#endif
+    return o;
 }
 
 #ifdef RANGE_COMPUTE
@@ -65,7 +72,7 @@ groupshared uint outputBase;
 bool inFrustum(float3 delta,float radius,float z) {
     float sx=length(rightRay.xyz),sy=length(upRay.xyz);
     float x=dot(delta,rightRay.xyz/sx),y=dot(delta,upRay.xyz/sy);
-    return z+radius>=.1 && z-radius<=140 &&
+    return z+radius>=.1 && z-radius<=forward.w &&
         abs(x)<=z*sx+radius*sqrt(1+sx*sx) &&
         abs(y)<=z*sy+radius*sqrt(1+sy*sy);
 }
@@ -81,8 +88,9 @@ void RangeCS(uint tid:SV_DispatchThreadID,uint lane:SV_GroupIndex) {
     if(tid<rangeCount) {
         float4 bounds=records[id].sphere;
         float3 delta=bounds.xyz-camera.xyz;
-        key=dot(delta,forward.xyz);
-        visible=inFrustum(delta,bounds.w,key);
+        precise float viewDepth=(delta.x*forward.x+delta.y*forward.y)+delta.z*forward.z;
+        key=viewDepth;
+        visible=inGrassRange(delta.xz) && inFrustum(delta,bounds.w,key);
     }
 #ifdef LOCAL_SORT
     keys[lane]=visible?key:asfloat(0x7f800000);
@@ -132,7 +140,8 @@ Buffers Material(Surface i) {
     cutout(i.uv);
 #endif
 #ifdef BIOME
-    float3 rgb=biomeMap.Sample(linearClamp,i.world/float2(46,36)+float2(.5,.11)).rgb*(.52+.6*i.uv.y);
+    float2 biomeUV=grassDistance>0?(i.world+float2(0,2.5))/400.64+.5:i.world/float2(46,36)+float2(.5,.11);
+    float3 rgb=biomeMap.Sample(linearClamp,biomeUV).rgb*(.52+.6*i.uv.y);
 #else
     float3 rgb=colorMap.Sample(linearClamp,i.uv).rgb;
 #endif
@@ -151,7 +160,7 @@ float4 Resolve(Screen i):SV_Target {
     float3 col;
     if(z<1) {
         float3 albedo=gColor.Load(p).rgb, enc=gNormal.Load(p).rgb;
-        float depth=.1*140/(140-z*(140-.1));
+        float depth=.1*forward.w/(forward.w-z*(forward.w-.1));
         col=albedo*(.45+.61*saturate(dot(normalize(enc*2-1),normalize(float3(-.5,.8,.3)))));
         col=lerp(col,float3(.50,.64,.68),1-exp(-.014*depth));
         if(viewMode==1) col=albedo;

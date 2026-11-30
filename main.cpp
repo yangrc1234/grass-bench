@@ -26,7 +26,7 @@ void check(HRESULT r,const char* op) {
     if(FAILED(r)) { std::ostringstream msg; msg<<op<<" HRESULT 0x"<<std::hex<<uint32_t(r); throw std::runtime_error(msg.str()); }
 }
 struct Camera { float x=0,y=1.45f,z=-2.5f,yaw=0,pitch=-.14f; };
-struct Frame { XMFLOAT4X4 vp; XMFLOAT4 eye,forward,right,up; int view; UINT first,count,pad; };
+struct Frame { XMFLOAT4X4 vp; XMFLOAT4 eye,forward,right,up; int view; UINT first,count;float grassDistance; };
 struct Samples { double pre,gb,total,compute,endToEnd; };
 struct Slot { Ptr<ID3D11Query> range,ts[4]; int key; bool pre,dispatch; };
 struct GpuMesh { Ptr<ID3D11Buffer> verts,idx; UINT count; };
@@ -77,6 +77,8 @@ struct App : Settings {
     double fps=0;
     std::vector<Settings> cases=benchmarkCases();
     bool sortExperiment=false,shuffled=false;
+    UINT grassDistance=0;
+    float farPlane() const {return grassDistance?240.f:140.f;}
     UINT first=0,rangeCount=UINT_MAX;
     int inputOrder() const { return shuffled?2:int(reverseOrder); }
     Ptr<ID3D11ComputeShader> cullCS[2];
@@ -153,7 +155,7 @@ void App::init() {
     check(dev->CreateDepthStencilView(tex.Get(),&dd,&depth),"DSV");
     D3D11_SHADER_RESOURCE_VIEW_DESC sd{};sd.Format=DXGI_FORMAT_R32_FLOAT;sd.ViewDimension=D3D11_SRV_DIMENSION_TEXTURE2D;sd.Texture2D.MipLevels=1;
     check(dev->CreateShaderResourceView(tex.Get(),&sd,&srv[5]),"depth SRV");
-    Meadow meadow;
+    Meadow meadow(grassDistance!=0);
     for(int i=0;i<3;++i) {
         auto& m=meadow.meshes[i];mesh[i].count=UINT(m.indices.size());
         mesh[i].verts=buffer(D3D11_BIND_VERTEX_BUFFER,UINT(m.vertices.size()*sizeof(Vertex)),m.vertices.data());
@@ -229,7 +231,9 @@ void App::initSort(Meadow& meadow,const D3D11_INPUT_ELEMENT_DESC* elems) {
     if(first>instanceCount)throw std::runtime_error("Range starts beyond instance buffer");
     if(rangeCount==UINT_MAX)rangeCount=instanceCount-first;
     if(rangeCount>instanceCount-first)throw std::runtime_error("Range exceeds instance buffer");
-    cases=sortCases();results.resize(cases.size());
+    cases=sortCases();
+    if(grassDistance)std::erase_if(cases,[](const Settings& c){return c.path==0;});
+    results.resize(cases.size());
     static_cast<Settings&>(*this)=cases[1];
     for(auto i:meadow.instances){
         // All generated tufts fit in radius .30 around local (0,.205,0).
@@ -286,14 +290,14 @@ void App::dispatchCull(int meshIndex) {
     ctx->CSSetUnorderedAccessViews(0,2,unbind,nullptr);
 }
 void App::render(int slot) {
-    Frame f{};f.view=view;f.first=first;f.count=rangeCount;
+    Frame f{};f.view=view;f.first=first;f.count=rangeCount;f.grassDistance=float(grassDistance);
     auto eye=XMVectorSet(camera.x,camera.y,camera.z,1);
     auto dir=XMVectorSet(sinf(camera.yaw)*cosf(camera.pitch),sinf(camera.pitch),cosf(camera.yaw)*cosf(camera.pitch),0);
     auto up=XMVectorSet(0,1,0,0), right=XMVector3Normalize(XMVector3Cross(up,dir));
     float aspect=float(width)/height, tanHalf=tanf(XM_PI/6);
-    XMStoreFloat4(&f.eye,eye);XMStoreFloat4(&f.forward,dir);XMStoreFloat4(&f.right,XMVectorScale(right,aspect*tanHalf));
+    XMStoreFloat4(&f.eye,eye);XMStoreFloat4(&f.forward,dir);f.forward.w=farPlane();XMStoreFloat4(&f.right,XMVectorScale(right,aspect*tanHalf));
     XMStoreFloat4(&f.up,XMVectorScale(XMVector3Cross(dir,right),tanHalf));
-    XMStoreFloat4x4(&f.vp,XMMatrixLookToLH(eye,dir,up)*XMMatrixPerspectiveFovLH(XM_PI/3,aspect,.1f,140));
+    XMStoreFloat4x4(&f.vp,XMMatrixLookToLH(eye,dir,up)*XMMatrixPerspectiveFovLH(XM_PI/3,aspect,.1f,farPlane()));
     ctx->UpdateSubresource(frame.Get(),0,nullptr,&f,0,0);
     ID3D11ShaderResourceView* nulls[3]{};ctx->PSSetShaderResources(3,3,nulls);
     float zero[4]{};for(auto& r:rt)ctx->ClearRenderTargetView(r.Get(),zero);
@@ -384,7 +388,7 @@ double percentile(const std::vector<Samples>& v,double Samples::*field,double p)
 void App::start() {
     collect(true);for(auto& v:results)v.clear();order.clear();
     std::mt19937 rng(8723);
-    for(int r=0;r<(sortExperiment?9:3);++r) {
+    for(int r=0;r<(sortExperiment && !grassDistance?9:3);++r) {
         std::vector<int> keys(cases.size());std::iota(keys.begin(),keys.end(),0);std::shuffle(keys.begin(),keys.end(),rng);
         order.insert(order.end(),keys.begin(),keys.end());
     }
@@ -409,7 +413,7 @@ void App::report() {
     std::ofstream out(csv);if(!out)throw std::runtime_error("Cannot write CSV");
     out<<"adapter,width,height,camera_x,camera_y,camera_z,yaw,pitch,instance_order,mode,prepass,alpha_test_pass,texture_format,mask_lod,instances,triangles_per_pass,valid_samples,pre_p50_ms,gbuffer_p50_ms,grass_p50_ms,grass_p95_ms";
     if(sortExperiment)out<<",path,first_id,range_count,draw_instances,cs_p50_ms,end_to_end_p50_ms,end_to_end_p95_ms";
-    out<<",scene\n";
+    out<<",scene,grass_distance_m\n";
     for(size_t k=0;k<cases.size();++k) {
         const auto& c=cases[k];
         auto& v=results[k];if(v.empty())throw std::runtime_error("No valid timestamps for a benchmark case");
@@ -418,7 +422,7 @@ void App::report() {
            <<(c.mode>=2?"na":c.coverageMip?"coverage_mip":"lod0")<<','<<instanceCount<<','<<(c.path<0?instanceCount:c.path==0?rangeCount:visible)*mesh[std::min(c.mode,2)].count/3<<','<<v.size()<<','
            <<percentile(v,&Samples::pre,.5)<<','<<percentile(v,&Samples::gb,.5)<<','<<percentile(v,&Samples::total,.5)<<','<<percentile(v,&Samples::total,.95);
         if(sortExperiment)out<<','<<pathName(c.path)<<','<<first<<','<<rangeCount<<','<<(c.path==0?rangeCount:visible)<<','<<percentile(v,&Samples::compute,.5)<<','<<percentile(v,&Samples::endToEnd,.5)<<','<<percentile(v,&Samples::endToEnd,.95);
-        out<<','<<(trees?"trees":"grass_only")<<'\n';
+        out<<','<<(trees?"trees":"grass_only")<<','<<grassDistance<<'\n';
     }
     out.close();if(!out)throw std::runtime_error("CSV write failed");
     std::cout<<"Saved "<<fs::absolute(csv)<<std::endl;
@@ -433,6 +437,7 @@ void App::title() {
     t<<L" | "<<(compressed?L"BC":L"raw");
     if(sortExperiment)t<<L" | "<<pathName(path)<<L" [G]";
     if(mode<2)t<<L" | clip "<<alphaPass()<<L" | "<<(coverageMip?L"coverage mip":L"LOD0");
+    if(grassDistance)t<<L" | "<<grassDistance<<L" m";
     if(bench)t<<L" | benchmark "<<block+1<<L"/"<<order.size();
     else {
         t<<L" | 1-4 mode  P prepass  T clip  C format  M mip  B bench";
@@ -575,9 +580,10 @@ void verifySort(App& a) {
             auto b=records[first+i].sphere;
             float dx=b.x-camera.x,dy=b.y-camera.y,dz=b.z-camera.z;
             float along=dx*ry+dz*cy;
-            float x=dx*cy-dz*ry,y=dy*cp-along*rp,z=along*cp+dy*rp;
+            float x=dx*cy-dz*ry,y=dy*cp-along*rp,z=(dx*(ry*cp)+dy*rp)+dz*(cy*cp);
             depths[i]=z;
-            expected[i]=z+b.w>=.1f && z-b.w<=140 &&
+            expected[i]=z+b.w>=.1f && z-b.w<=a.farPlane() &&
+                (!a.grassDistance || dx*dx+dz*dz<=float(a.grassDistance*a.grassDistance)) &&
                 fabsf(x)<=z*sx+b.w*sqrtf(1+sx*sx) && fabsf(y)<=z*sy+b.w*sqrtf(1+sy*sy);
         }
         UINT visible=UINT(std::count(expected.begin(),expected.end(),true));
@@ -600,7 +606,8 @@ void verifySort(App& a) {
                 if(group!=lastGroup){
                     if(visitedGroups[group])throw std::runtime_error("Group emitted non-contiguous IDs");
                     visitedGroups[group]=true;
-                } else if(path==1?id<=last:depths[id]+.00002f<depths[last]){
+                } else if(path==1?id<=last:depths[id]<depths[last]){
+                    std::cerr<<std::setprecision(10)<<"group "<<group<<" path "<<path<<" last "<<depths[last]<<" next "<<depths[id]<<std::endl;
                     throw std::runtime_error("Incorrect order within thread group");
                 }
                 last=id;lastGroup=group;
@@ -634,12 +641,18 @@ int wmain(int argc,wchar_t** argv) {
                 a.first=parse(argv[++i]);a.rangeCount=parse(argv[++i]);
             }
             else if(arg==L"--grass-only")a.trees=false;
+            else if(arg==L"--grass-distance" && i+1<argc){
+                std::wstring value=argv[++i];size_t end=0;
+                int meters=std::stoi(value,&end);
+                if(end!=value.size() || meters<1 || meters>200)throw std::runtime_error("Grass distance must be 1..200 metres");
+                a.grassDistance=UINT(meters);a.sortExperiment=true;
+            }
             else if(arg==L"--1440p"){a.width=2560;a.height=1440;}
             else if(arg==L"--benchmark")a.batch=true;
             else if(arg==L"--verify")test=true;
             else if(arg==L"--preview")a.capture=true;
             else if(arg==L"--csv" && i+1<argc)a.csv=argv[++i];
-            else throw std::runtime_error("Options: --grass-only --instance-sort --shuffle --range FIRST COUNT --1440p --verify --benchmark --csv FILE --reverse-order --warp --preview");
+            else throw std::runtime_error("Options: --grass-distance METRES --grass-only --instance-sort --shuffle --range FIRST COUNT --1440p --verify --benchmark --csv FILE --reverse-order --warp --preview");
         }
         wchar_t exe[32768];GetModuleFileNameW(nullptr,exe,32768);a.shader=fs::path(exe).parent_path()/L"grass.hlsl";
         HINSTANCE inst=GetModuleHandleW(nullptr);WNDCLASSW wc{};wc.hInstance=inst;wc.lpszClassName=L"GrassRasterBench";wc.lpfnWndProc=proc;wc.hCursor=LoadCursor(nullptr,IDC_ARROW);

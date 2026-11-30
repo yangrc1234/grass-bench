@@ -22,7 +22,7 @@ float section(float y,int b,float& mid,float& width) {
 }
 uint8_t byte(float x) { return uint8_t(std::clamp(x,0.f,1.f)*255+.5f); }
 }
-Meadow::Meadow() {
+Meadow::Meadow(bool wide) {
     // All representations use exactly the same three oriented tufts and atlas space.
     for(int plane=0;plane<3;++plane) {
         float a=plane*2.0943951f, c=std::cos(a), s=std::sin(a);
@@ -87,8 +87,13 @@ Meadow::Meadow() {
     }
     std::mt19937 rng(1307);
     auto rand01=[&]() { return float(rng()>>8)*(1.f/16777216); };
-    for(int z=0;z<112;++z) for(int x=0;x<144;++x) {
-        float px=(x+rand01()-72)*.32f,pz=(z+rand01()-12)*.32f,a=rand01()*6.2831853f;
+    // The wide field is centered on the benchmark camera (0, -2.5).
+    int columns=wide?1252:144, rows=wide?1252:112;
+    instances.reserve(columns*rows);
+    for(int z=0;z<rows;++z) for(int x=0;x<columns;++x) {
+        float px=(x+rand01()-columns/2)*.32f;
+        float pz=(z+rand01()-(wide?rows/2:12))*.32f+(wide?-2.5f:0.f);
+        float a=rand01()*6.2831853f;
         instances.push_back({px,pz,std::cos(a),std::sin(a),.8f+.42f*rand01(),.85f+.23f*rand01()});
     }
 }

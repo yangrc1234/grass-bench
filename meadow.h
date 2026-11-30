@@ -9,5 +9,5 @@ struct Meadow {
     std::vector<Instance> instances;
     static constexpr int atlasSize=512, biomeSize=128;
     std::vector<uint8_t> mask, albedo, biome;
-    Meadow();
+    explicit Meadow(bool wide=false);
 };
