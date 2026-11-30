@@ -1,0 +1,9 @@
+adapter,width,height,camera_x,camera_y,camera_z,yaw,pitch,mode,prepass,instances,triangles_per_pass,valid_samples,pre_p50_ms,gbuffer_p50_ms,grass_p50_ms,grass_p95_ms
+"NVIDIA GeForce RTX 3070",1280,720,0,1.45,-2.5,0,-0.14,cross cards + mask,0,16128,96768,48,0,0.221184,0.221184,0.223232
+"NVIDIA GeForce RTX 3070",1280,720,0,1.45,-2.5,0,-0.14,cross cards + mask,1,16128,96768,48,0.202752,0.058368,0.26112,0.263168
+"NVIDIA GeForce RTX 3070",1280,720,0,1.45,-2.5,0,-0.14,trimmed mesh + mask,0,16128,580608,48,0,0.24064,0.24064,0.242688
+"NVIDIA GeForce RTX 3070",1280,720,0,1.45,-2.5,0,-0.14,trimmed mesh + mask,1,16128,580608,48,0.22016,0.198656,0.418816,0.420864
+"NVIDIA GeForce RTX 3070",1280,720,0,1.45,-2.5,0,-0.14,solid mesh + albedo,0,16128,1451520,48,0,0.228352,0.228352,0.229376
+"NVIDIA GeForce RTX 3070",1280,720,0,1.45,-2.5,0,-0.14,solid mesh + albedo,1,16128,1451520,48,0.208896,0.223232,0.432128,0.434176
+"NVIDIA GeForce RTX 3070",1280,720,0,1.45,-2.5,0,-0.14,solid mesh + biome,0,16128,1451520,48,0,0.228352,0.228352,0.229376
+"NVIDIA GeForce RTX 3070",1280,720,0,1.45,-2.5,0,-0.14,solid mesh + biome,1,16128,1451520,48,0.208896,0.223232,0.432128,0.434176
