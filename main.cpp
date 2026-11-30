@@ -72,6 +72,9 @@ struct App : Settings {
     UINT width=1280,height=720;
     HWND window{}; bool reverseOrder=false,capture=false,warp=false,batch=false,bench=false,running=true;
     int view=0,block=0,phase=0;
+    ULONGLONG fpsStart=0;
+    unsigned framesSinceRefresh=0;
+    double fps=0;
     std::vector<Settings> cases=benchmarkCases();
     bool sortExperiment=false,shuffled=false;
     UINT first=0,rangeCount=UINT_MAX;
@@ -421,7 +424,10 @@ void App::report() {
     std::cout<<"Saved "<<fs::absolute(csv)<<std::endl;
 }
 void App::title() {
-    std::wostringstream t;t<<L"Grass "<<width<<L"x"<<height<<L" | "<<names[mode]<<L" | Z prepass "<<(pre?L"ON":L"OFF");
+    std::wostringstream t;t<<L"Grass "<<width<<L"x"<<height;
+    if(fps>0)t<<L" | "<<std::fixed<<std::setprecision(1)<<fps<<L" FPS";
+    if(!bench && !recent.empty())t<<std::setprecision(2)<<std::fixed<<L" | grass "<<percentile(recent,&Samples::endToEnd,.5)<<L" ms";
+    t<<L" | "<<names[mode]<<L" | Z prepass "<<(pre?L"ON":L"OFF");
     t<<(trees?L" | trees":L" | grass only");
     t<<(shuffled?L" | shuffled":reverseOrder?L" | reverse":L" | forward");
     t<<L" | "<<(compressed?L"BC":L"raw");
@@ -429,7 +435,6 @@ void App::title() {
     if(mode<2)t<<L" | clip "<<alphaPass()<<L" | "<<(coverageMip?L"coverage mip":L"LOD0");
     if(bench)t<<L" | benchmark "<<block+1<<L"/"<<order.size();
     else {
-        if(!recent.empty()) t<<std::fixed<<std::setprecision(2)<<L" | grass "<<percentile(recent,&Samples::endToEnd,.5)<<L" ms";
         t<<L" | 1-4 mode  P prepass  T clip  C format  M mip  B bench";
     }
     SetWindowTextW(window,t.str().c_str());
@@ -451,7 +456,13 @@ void App::step() {
             collect(true);report();bench=false;if(batch)running=false;
         }
     }
-    static DWORD last=0;if(GetTickCount()-last>=250){title();last=GetTickCount();}
+    ++framesSinceRefresh;
+    const auto now=GetTickCount64();
+    const auto elapsed=now-fpsStart;
+    if(elapsed>=500){
+        fps=1000.0*framesSinceRefresh/elapsed;
+        fpsStart=now;framesSinceRefresh=0;title();
+    }
 }
 void App::input(WPARAM k) {
     if(k==VK_ESCAPE){running=false;return;}if(bench)return;
@@ -647,6 +658,7 @@ int wmain(int argc,wchar_t** argv) {
         if(test){if(a.sortExperiment)verifySort(a);else verify(a);if(!a.batch)return 0;}
         if(a.batch)a.start();else ShowWindow(a.window,SW_SHOW);
         a.title();
+        a.fpsStart=GetTickCount64();
         while(a.running) {
             MSG msg;
             while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){

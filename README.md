@@ -49,7 +49,7 @@ cmake --build build --config Release
 
 默认 1280 × 720，启动参数 `--1440p` 将交换链、G-buffer、深度和视口切到 2560 × 1440。两档均为单采样。G-buffer 为 RGBA8 的线性 Albedo + 粗糙度、RGB10A2 的编码世界法线 + 金属度，以及可采样 D32 深度。天空和地面在随后的全屏显示 pass 中绘制。关闭预通道时 G-buffer 使用 LESS 并写深度；开启时先写深度，再以 EQUAL 生成 G-buffer 并关闭深度写入。Masked 方案在预通道开启时可选双遍 Alpha Test，或只在预通道做 Alpha Test。后一种在 G-buffer 遍复用无 Mask 的 Albedo shader，只用 EQUAL 判断可见性。实心模型的深度 pass 只绑定 VS。
 
-CSV 使用 D3D11 GPU timestamp，跳过 disjoint 样本。每组分三轮，每轮打乱 32 组的顺序，每个组合先预热 8 帧、再采 16 帧。报告 prepass / G-buffer 的 P50 和二者逐帧合计的 P50、P95。草地总耗时从首个草地 draw 前到末个草地 draw 后，包含两遍之间的状态切换。清屏、全屏光照、Present 与 CPU 时间均在区间外。窗口标题的实时值是最近最多 60 个有效样本的草地总耗时中位数。
+CSV 使用 D3D11 GPU timestamp，跳过 disjoint 样本。每组分三轮，每轮打乱 32 组的顺序，每个组合先预热 8 帧、再采 16 帧。报告 prepass / G-buffer 的 P50 和二者逐帧合计的 P50、P95。草地总耗时从首个草地 draw 前到末个草地 draw 后，包含两遍之间的状态切换。清屏、全屏光照、Present 与 CPU 时间均在区间外。窗口标题每半秒更新一次 FPS，按主循环实际完成的帧数除以经过的时间计算。旁边的 `grass … ms` 是最近最多 60 个有效样本的草地总耗时中位数。
 
 ## 扩展对照
 
